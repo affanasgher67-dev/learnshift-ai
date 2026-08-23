@@ -1,17 +1,26 @@
-const API_KEY = import.meta.env.VITE_GROQ_API_KEY;
+const API_KEY = import.meta.env.VITE_GROQ_API_KEY || import.meta.env.VITE_GEMINI_API_KEY;
 const BASE_URL = 'https://api.groq.com/openai/v1/chat/completions';
-const MODEL = 'llama-3.3-70b-versatile';
+const MODEL = 'openai/gpt-oss-20b';
 
 const isReady = Boolean(
   API_KEY &&
   API_KEY !== 'your_groq_api_key_here' &&
-  API_KEY !== 'your_gemini_api_key_here'
+  API_KEY !== 'your_gemini_api_key_here' &&
+  API_KEY !== 'your_api_key_here'
 );
+
+function extractResponseText(message) {
+  if (!message) return '';
+  const content = typeof message.content === 'string' ? message.content.trim() : '';
+  if (content) return content;
+  const reasoning = typeof message.reasoning === 'string' ? message.reasoning.trim() : '';
+  return reasoning;
+}
 
 /**
  * Call Groq chat completions API (OpenAI-compatible)
  */
-export async function callAI(systemPrompt, userMessage, timeoutMs = 15000) {
+export async function callAI(systemPrompt, userMessage, timeoutMs = 30000) {
   if (!isReady) {
     throw new Error('Groq API not available');
   }
@@ -33,8 +42,9 @@ export async function callAI(systemPrompt, userMessage, timeoutMs = 15000) {
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userMessage },
         ],
-        max_tokens: 800,
+        max_completion_tokens: 1200,
         temperature: 0.7,
+        reasoning_effort: 'low',
       }),
     });
 
@@ -44,8 +54,11 @@ export async function callAI(systemPrompt, userMessage, timeoutMs = 15000) {
     }
 
     const data = await response.json();
-    const text = data.choices?.[0]?.message?.content;
-    if (!text) throw new Error('Empty response from Groq');
+    const text = extractResponseText(data.choices?.[0]?.message);
+    if (!text) {
+      const finishReason = data.choices?.[0]?.finish_reason || 'unknown';
+      throw new Error(`Empty response from Groq (finish_reason: ${finishReason})`);
+    }
     return text;
   } catch (error) {
     if (error.name === 'AbortError') {

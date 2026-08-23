@@ -13,14 +13,6 @@ const QUICK_ACTIONS = [
   { id: 'practice', label: 'Practice Question', icon: '💪' },
 ];
 
-const FALLBACK_RESPONSES = {
-  explain_again: 'Let me explain this differently. Think of a class as a blueprint — like an architectural plan for a house. The `new` keyword builds the actual house (object) from that plan.\n\n```java\nclass House {\n    String color;\n    void paint(String c) { color = c; }\n}\nHouse myHouse = new House();\nmyHouse.paint("blue");\n```\n\nDoes this analogy help clarify the concept?',
-  simplify: 'Here\'s the simplest version:\n\n1. A **class** = a recipe\n2. An **object** = the actual dish you cook\n3. `new` = start cooking\n\nThat\'s it! Everything else builds on these three ideas.',
-  give_example: '**Example 1 — Student Records:**\n```java\nclass Student {\n    String name;\n    int grade;\n}\nStudent s = new Student();\ns.name = "Ali";\n```\n\n**Example 2 — Bank Account:**\n```java\nclass Account {\n    double balance = 0;\n    void deposit(double amt) { balance += amt; }\n}\n```',
-  quiz_me: '**Q1:** What keyword creates an object?\nA) create  B) new ✓  C) make  D) object\n\n**Q2:** A class is a ___?\nA) Object  B) Blueprint ✓  C) Method  D) Variable\n\n**Q3:** Each object has ___ copy of fields?\nA) Shared  B) Its own ✓  C) No  D) Global',
-  practice: '**Challenge:** Create a `Car` class with `brand` and `speed` fields. Add a `accelerate(int amount)` method.\n\n**Starter:**\n```java\nclass Car {\n    // Your code here\n}\n```\n\n**Hint 1:** Declare fields as instance variables\n**Hint 2:** speed += amount in accelerate()',
-};
-
 export default function TutorModePanel({ profile, conceptId, lessonContext, onAgentStateChange, onProfileUpdate }) {
   const [messages, setMessages] = useState([
     { role: 'ai', content: `Hi ${profile.name}! I'm your AI tutor for **${concepts[conceptId]?.name}**. Use the quick actions below or ask me anything.` },
@@ -48,13 +40,11 @@ export default function TutorModePanel({ profile, conceptId, lessonContext, onAg
     onAgentStateChange('Tutoring');
 
     try {
-      let response;
-      if (isGeminiReady) {
-        onAgentStateChange('Thinking...');
-        response = await generateTutorAction(profile, concepts[conceptId].name, actionId, lessonContext);
-      } else {
-        response = FALLBACK_RESPONSES[actionId] || FALLBACK_RESPONSES.explain_again;
+      if (!isGeminiReady) {
+        throw new Error('API key not configured');
       }
+      onAgentStateChange('Thinking...');
+      const response = await generateTutorAction(profile, concepts[conceptId].name, actionId, lessonContext);
       setMessages(prev => [...prev, { role: 'ai', content: response }]);
       const updated = { ...profile, tutor_sessions: (profile.tutor_sessions || 0) + 1 };
       saveLearnerProfile(updated);
@@ -64,8 +54,12 @@ export default function TutorModePanel({ profile, conceptId, lessonContext, onAg
         attempt_number: 1, hints_requested: 0, detected_misconception_id: null,
         mastery_before: profile.mastery[conceptId] || 0, mastery_after: profile.mastery[conceptId] || 0,
         recommended_next_action: actionId });
-    } catch {
-      setMessages(prev => [...prev, { role: 'ai', content: FALLBACK_RESPONSES[actionId] || 'Let me try explaining that differently...' }]);
+    } catch (err) {
+      console.error('Tutor action failed:', err);
+      const message = !isGeminiReady
+        ? 'Live AI tutor is unavailable. Add your Groq API key to `.env` as `VITE_GROQ_API_KEY`, then restart the dev server.'
+        : 'I couldn\'t generate a response right now. Please try again.';
+      setMessages(prev => [...prev, { role: 'ai', content: message }]);
     } finally {
       setLoading(false);
       onAgentStateChange('Teaching');
@@ -82,18 +76,20 @@ export default function TutorModePanel({ profile, conceptId, lessonContext, onAg
     onAgentStateChange('Thinking...');
 
     try {
-      let response;
-      if (isGeminiReady) {
-        response = await generateTutorChat(profile, concepts[conceptId].name, userMsg, messages);
-      } else {
-        response = `Great question about "${concepts[conceptId]?.short}"! ${userMsg.includes('?') ? 'The key idea is understanding how classes define structure and objects hold actual data. Try running the code example in the lesson panel.' : 'I\'d suggest reviewing the concept map and trying the knowledge check to test your understanding.'}`;
+      if (!isGeminiReady) {
+        throw new Error('API key not configured');
       }
+      const response = await generateTutorChat(profile, concepts[conceptId].name, userMsg, messages);
       setMessages(prev => [...prev, { role: 'ai', content: response }]);
       const updated = { ...profile, tutor_sessions: (profile.tutor_sessions || 0) + 1 };
       saveLearnerProfile(updated);
       onProfileUpdate?.(updated);
-    } catch {
-      setMessages(prev => [...prev, { role: 'ai', content: 'I\'m having trouble connecting. Try one of the quick action buttons above!' }]);
+    } catch (err) {
+      const message = !isGeminiReady
+        ? 'Live AI chat is unavailable. Add your Groq API key to `.env` as `VITE_GROQ_API_KEY`, then restart the dev server.'
+        : 'I couldn\'t reach the AI right now. Please try again in a moment.';
+      console.error('Tutor chat failed:', err);
+      setMessages(prev => [...prev, { role: 'ai', content: message }]);
     } finally {
       setLoading(false);
       onAgentStateChange('Teaching');
